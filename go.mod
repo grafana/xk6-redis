@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/grafana/sobek v0.0.0-20261105103427-a5b602015248
-	github.com/redis/go-redis/v9 v9.23.0
+	github.com/redis/go-redis/v9 v9.24.1
 	github.com/stretchr/testify v1.12.1
 	go.k6.io/k6/v2 v2.4.0
 )
