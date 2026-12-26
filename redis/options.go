@@ -10,7 +10,37 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"go.k6.io/k6/v2/lib/types"
 )
+
+// Numeric retry backoffs historically use nanoseconds. Socket options use milliseconds.
+type retryBackoff time.Duration
+type socketDuration time.Duration
+
+func (d *retryBackoff) UnmarshalJSON(data []byte) error {
+	return decodeDuration(data, (*time.Duration)(d), time.Nanosecond)
+}
+
+func (d *socketDuration) UnmarshalJSON(data []byte) error {
+	return decodeDuration(data, (*time.Duration)(d), time.Millisecond)
+}
+
+func decodeDuration(data []byte, dst *time.Duration, numericUnit time.Duration) error {
+	if len(data) > 0 && data[0] == '"' {
+		var parsed types.Duration
+		if err := parsed.UnmarshalJSON(data); err != nil {
+			return err
+		}
+		*dst = time.Duration(parsed)
+		return nil
+	}
+	var value int64
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*dst = time.Duration(value) * numericUnit
+	return nil
+}
 
 type singleNodeOptions struct {
 	Socket          *socketOptions `json:"socket,omitempty"`
@@ -19,8 +49,8 @@ type singleNodeOptions struct {
 	ClientName      string         `json:"clientName,omitempty"`
 	Database        int            `json:"database,omitempty"`
 	MaxRetries      int            `json:"maxRetries,omitempty"`
-	MinRetryBackoff int64          `json:"minRetryBackoff,omitempty"`
-	MaxRetryBackoff int64          `json:"maxRetryBackoff,omitempty"`
+	MinRetryBackoff retryBackoff   `json:"minRetryBackoff,omitempty"`
+	MaxRetryBackoff retryBackoff   `json:"maxRetryBackoff,omitempty"`
 }
 
 func (opts singleNodeOptions) toRedisOptions() (*redis.Options, error) {
@@ -41,18 +71,18 @@ func (opts singleNodeOptions) toRedisOptions() (*redis.Options, error) {
 }
 
 type socketOptions struct {
-	Host               string      `json:"host,omitempty"`
-	Port               int         `json:"port,omitempty"`
-	TLS                *tlsOptions `json:"tls,omitempty"`
-	DialTimeout        int64       `json:"dialTimeout,omitempty"`
-	ReadTimeout        int64       `json:"readTimeout,omitempty"`
-	WriteTimeout       int64       `json:"writeTimeout,omitempty"`
-	PoolSize           int         `json:"poolSize,omitempty"`
-	MinIdleConns       int         `json:"minIdleConns,omitempty"`
-	MaxConnAge         int64       `json:"maxConnAge,omitempty"`
-	PoolTimeout        int64       `json:"poolTimeout,omitempty"`
-	IdleTimeout        int64       `json:"idleTimeout,omitempty"`
-	IdleCheckFrequency int64       `json:"idleCheckFrequency,omitempty"`
+	Host               string         `json:"host,omitempty"`
+	Port               int            `json:"port,omitempty"`
+	TLS                *tlsOptions    `json:"tls,omitempty"`
+	DialTimeout        socketDuration `json:"dialTimeout,omitempty"`
+	ReadTimeout        socketDuration `json:"readTimeout,omitempty"`
+	WriteTimeout       socketDuration `json:"writeTimeout,omitempty"`
+	PoolSize           int            `json:"poolSize,omitempty"`
+	MinIdleConns       int            `json:"minIdleConns,omitempty"`
+	MaxConnAge         socketDuration `json:"maxConnAge,omitempty"`
+	PoolTimeout        socketDuration `json:"poolTimeout,omitempty"`
+	IdleTimeout        socketDuration `json:"idleTimeout,omitempty"`
+	IdleCheckFrequency int64          `json:"idleCheckFrequency,omitempty"`
 }
 
 type tlsOptions struct {
@@ -328,14 +358,14 @@ func setSocketOptions(opts *redis.Options, sopts *socketOptions) error {
 		return fmt.Errorf("empty socket options")
 	}
 	opts.Addr = fmt.Sprintf("%s:%d", sopts.Host, sopts.Port)
-	opts.DialTimeout = time.Duration(sopts.DialTimeout) * time.Millisecond
-	opts.ReadTimeout = time.Duration(sopts.ReadTimeout) * time.Millisecond
-	opts.WriteTimeout = time.Duration(sopts.WriteTimeout) * time.Millisecond
+	opts.DialTimeout = time.Duration(sopts.DialTimeout)
+	opts.ReadTimeout = time.Duration(sopts.ReadTimeout)
+	opts.WriteTimeout = time.Duration(sopts.WriteTimeout)
 	opts.PoolSize = sopts.PoolSize
 	opts.MinIdleConns = sopts.MinIdleConns
-	opts.ConnMaxLifetime = time.Duration(sopts.MaxConnAge) * time.Millisecond
-	opts.PoolTimeout = time.Duration(sopts.PoolTimeout) * time.Millisecond
-	opts.ConnMaxIdleTime = time.Duration(sopts.IdleTimeout) * time.Millisecond
+	opts.ConnMaxLifetime = time.Duration(sopts.MaxConnAge)
+	opts.PoolTimeout = time.Duration(sopts.PoolTimeout)
+	opts.ConnMaxIdleTime = time.Duration(sopts.IdleTimeout)
 
 	if sopts.TLS != nil {
 		//#nosec G402
